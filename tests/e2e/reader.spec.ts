@@ -63,8 +63,18 @@ async function launch(file?: string): Promise<Page> {
   await expect(page.locator('#fileMenuButton, #fileMenu')).toHaveCount(0);
   return page;
 }
+async function clickToolbar(page: Page, id: string) {
+  const target = page.locator(`#${id}`);
+  const box = (await target.boundingBox())!;
+  // Hidden chrome lets the PDF receive pointer events; move first to reveal it.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('.app-header')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.app-header')).toHaveCSS('pointer-events', 'auto');
+  await target.click();
+}
+
 async function choose(page: Page, id: string, value: string) {
-  await page.locator(`#${id}`).click();
+  await clickToolbar(page, id);
   await page.locator(`[role="option"][data-value="${value}"]`).click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
 }
@@ -129,7 +139,7 @@ test('offline desktop reading, selection, search, outline, layouts, and restorat
     await page.evaluate(() => ({ node: typeof (window as any).require, bridge: !!window.panopdf })),
   ).toEqual({ node: 'undefined', bridge: true });
 
-  await page.locator('#searchToggle').click();
+  await clickToolbar(page, 'searchToggle');
   await page.locator('#searchQuery').fill('panorama');
   await expect(page.locator('#findCount')).toContainText('/ 12 处');
   await page.locator('#nextFind').click();
@@ -427,7 +437,7 @@ test('shadcn selects and tabs preserve keyboard navigation, focus and reading st
   await expect(page.locator('#columnsControl')).toBeVisible();
   await expect(page.locator('#scrollInput')).toBeHidden();
   await choose(page, 'layoutMode', 'horizontal');
-  await page.locator('#scrollInput').click();
+  await clickToolbar(page, 'scrollInput');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(page.locator('#scrollInput')).toBeFocused();
@@ -439,7 +449,7 @@ test('shadcn selects and tabs preserve keyboard navigation, focus and reading st
   await choose(page, 'zoomMode', 'custom');
   await expect(page.locator('#zoomPercent')).toBeFocused();
   await expect(page.locator('#zoomMode')).toContainText('容纳 2 页');
-  await page.locator('#outlineToggle').click();
+  await clickToolbar(page, 'outlineToggle');
   await page.locator('#outlineTab').focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#searchTab')).toHaveAttribute('aria-selected', 'true');
@@ -467,7 +477,7 @@ test('shadcn zoom options disable page counts unavailable in a short document', 
   await writeFile(documentA, await scannedFixture());
   const page = await launch(documentA);
   await expect(page.locator('#pageTotal')).toHaveText('/ 3');
-  await page.locator('#zoomMode').click();
+  await clickToolbar(page, 'zoomMode');
   await expect(page.locator('[role="option"][data-value="pages-4"]')).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -889,7 +899,7 @@ test('opening keeps a measurable host and UI updates preserve viewer and PDF pag
         evidence.page.isConnected
       );
     });
-  await page.locator('#searchToggle').click();
+  await clickToolbar(page, 'searchToggle');
   await page.locator('#searchQuery').fill('panorama');
   await expect(page.locator('#findCount')).toContainText('/ 12 处');
   expect(await stable()).toBe(true);
@@ -899,11 +909,11 @@ test('opening keeps a measurable host and UI updates preserve viewer and PDF pag
   expect(await stable()).toBe(true);
   await page.locator('#closePanel').click();
   await choose(page, 'scrollInput', 'smooth');
-  await page.locator('#scrollInput').click();
+  await clickToolbar(page, 'scrollInput');
   await page.keyboard.press('Escape');
   expect(await stable()).toBe(true);
   // Layout/zoom may replace canvases, but PDF.js page and host nodes remain owned by the reader.
-  await page.locator('#zoomIn').click();
+  await clickToolbar(page, 'zoomIn');
   await choose(page, 'layoutMode', 'vertical');
   expect(await stable()).toBe(true);
 });
@@ -960,7 +970,7 @@ test('focused page, zoom and column drafts survive reader state changes and Esca
 test('search composing Enter does not advance the current match', async () => {
   const page = await launch(documentA);
   await expectRendered(page);
-  await page.locator('#searchToggle').click();
+  await clickToolbar(page, 'searchToggle');
   await page.locator('#searchQuery').fill('panorama');
   await expect(page.locator('#findCount')).toHaveText('1 / 12 处');
   await page.locator('#searchQuery').dispatchEvent('compositionstart');
@@ -1058,7 +1068,7 @@ test('local raster-only scanned PDF renders and returns no text search match', a
     });
   expect(raster.dark).toBeGreaterThan(1000);
   expect(raster.light).toBeGreaterThan(1000);
-  await page.locator('#searchToggle').click();
+  await clickToolbar(page, 'searchToggle');
   await page.locator('#searchQuery').fill('panorama');
   await expect(page.locator('#findCount')).toHaveText('未找到匹配');
   await closeDocument(page);

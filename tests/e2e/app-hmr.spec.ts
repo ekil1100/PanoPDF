@@ -10,7 +10,10 @@ import { readerFixture } from './fixtures';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 // Serialized into the test entry only. All bridge calls and PDF.js work remain real.
-function createHmrProbe(readerFactory: typeof createReader) {
+function createHmrProbe(
+  readerFactory: typeof createReader,
+  { Deferred, Effect }: typeof import('effect'),
+) {
   const bridge = window.panopdf!;
   const listeners = [0, 0, 0];
   const readers: { destroyCalls: number; destroyed: boolean }[] = [];
@@ -53,8 +56,8 @@ function createHmrProbe(readerFactory: typeof createReader) {
   let entries = 0;
   let updatesStarted = 0;
   let updatesFinished = 0;
-  let saveGate: Promise<void> | undefined;
-  let releaseSave = () => {};
+  // Hold saves before mounting: startup autosave can precede the first test interaction.
+  const saveGate = Effect.runSync(Deferred.make<void>());
   function subscribe<T>(
     index: number,
     add: (callback: (value: T) => void) => () => void,
@@ -79,12 +82,16 @@ function createHmrProbe(readerFactory: typeof createReader) {
     onCommand: (callback) => subscribe(1, (listener) => bridge.onCommand(listener), callback),
     onWindowState: (callback) =>
       subscribe(2, (listener) => bridge.onWindowState(listener), callback),
-    async savePosition(id, position) {
+    savePosition(id, position) {
       const entry = { id, position: { ...position }, completed: false };
       saves.push(entry);
-      await saveGate;
-      await bridge.savePosition(id, position);
-      entry.completed = true;
+      return Deferred.await(saveGate).pipe(
+        Effect.flatMap(() => Effect.promise(() => bridge.savePosition(id, position))),
+        Effect.map(() => {
+          entry.completed = true;
+        }),
+        Effect.runPromise,
+      );
     },
   };
   const measuredReader: typeof createReader = (...args) => {
@@ -114,13 +121,8 @@ function createHmrProbe(readerFactory: typeof createReader) {
     endUpdate() {
       updatesFinished++;
     },
-    holdSave() {
-      saveGate = new Promise<void>((resolve) => {
-        releaseSave = resolve;
-      });
-    },
     releaseSave() {
-      releaseSave();
+      Effect.runSync(Deferred.succeed(saveGate, undefined));
     },
     snapshot() {
       return {
@@ -170,7 +172,8 @@ for (const [firstUpdate, followingUpdate] of [
           transform(code, id) {
             if (id.split('?')[0] === path.join(root, 'src/main.tsx')) {
               return `import { createReader as probeReader } from '/src/reader';
-              window.__appHmr ??= (${createHmrProbe.toString()})(probeReader);
+              import * as probeEffect from 'effect';
+              window.__appHmr ??= (${createHmrProbe.toString()})(probeReader, probeEffect);
               window.__appHmr.enter();
               // Tailwind also emits CSS updates; these do not remount the application.
               import.meta.hot.on('vite:beforeUpdate', (payload) => {
@@ -241,7 +244,9 @@ for (const [firstUpdate, followingUpdate] of [
         startupCalls: 1,
         observers: 3,
       });
-      await probe.evaluate((value) => value.holdSave());
+      // Let the real startup autosave reach the bridge, even on a fast runner.
+      await expect.poll(async () => (await snapshot()).saves.length).toBeGreaterThan(0);
+      expect((await snapshot()).saves.every((entry) => !entry.completed)).toBe(true);
       await page.locator('#pageNumber').fill('5');
       await page.locator('#pageNumber').press('Enter');
       await expect(page.locator('#pageNumber')).toHaveValue('5');
