@@ -61,6 +61,7 @@ jobs:
         with:
           bun-version: 1.4.0
       - run: bun install --frozen-lockfile
+      - run: bun run setup:nsh
       - run: bun run check
       - run: bun run test
       - name: Build signed and notarized macOS installers

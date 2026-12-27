@@ -163,7 +163,11 @@ test('empty Solid mounts release their real reader, observers and bridge subscri
   for (let cycle = 0; cycle < 3; cycle++) {
     const index = await fixture!.evaluate((value) => value.mount());
     await expect(page.locator('#emptyOpen')).toBeEnabled();
-    await expect(page.locator('#emptyState')).toBeVisible();
+    await expect(
+      page
+        .frameLocator('#nativeShell > iframe')
+        .getByRole('button', { name: '打开本地 PDF', exact: true }),
+    ).toBeVisible();
     const mounted = await snapshot(index);
     expect(mounted.listeners).toEqual([1, 1, 1]);
     expect(mounted.resources.subscriptions - mounted.resources.unsubscriptions).toBe(3);
@@ -346,7 +350,11 @@ test('ordinary close keeps the live reader measurable while final save is blocke
   expect.soft(errors).toEqual([]);
 
   await fixture!.evaluate((value, id) => value.instance(id).releaseSave(), index);
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(
+    page
+      .frameLocator('#nativeShell > iframe')
+      .getByRole('button', { name: '打开本地 PDF', exact: true }),
+  ).toBeVisible();
   await expect.poll(() => page.workers().length).toBe(0);
   const closed = await snapshot(index);
   expect(closed.resources.workers).toBe(0);

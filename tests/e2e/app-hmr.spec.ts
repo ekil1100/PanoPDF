@@ -154,10 +154,9 @@ for (const [firstUpdate, followingUpdate] of [
     await mkdir(directory, { recursive: true });
     const file = path.join(await realpath(directory), 'application-hmr.pdf');
     await writeFile(file, await readerFixture());
-    const target = path.join(
-      root,
-      firstUpdate === 'host' ? 'src/components/reader-host.tsx' : 'src/app.tsx',
-    );
+    const target = path
+      .join(root, firstUpdate === 'host' ? 'src/components/reader-host.tsx' : 'src/app.tsx')
+      .replaceAll('\\', '/');
     const label = firstUpdate === 'host' ? 'PDF 页面' : 'PDF 阅读区';
     const updatedSelector = firstUpdate === 'host' ? '#viewerContainer' : '#readingArea';
     let revision = 0;
@@ -170,7 +169,7 @@ for (const [firstUpdate, followingUpdate] of [
           name: 'test-application-hot-update',
           enforce: 'pre',
           transform(code, id) {
-            if (id.split('?')[0] === path.join(root, 'src/main.tsx')) {
+            if (id.split('?')[0] === path.join(root, 'src/main.tsx').replaceAll('\\', '/')) {
               return `import { createReader as probeReader } from '/src/reader';
               import * as probeEffect from 'effect';
               window.__appHmr ??= (${createHmrProbe.toString()})(probeReader, probeEffect);
@@ -230,7 +229,7 @@ for (const [firstUpdate, followingUpdate] of [
       const hotUpdate = async (module: 'app' | 'host' | 'entry' = firstUpdate) => {
         if (module !== 'entry') revision++;
         const modules = server.moduleGraph.getModulesByFile(
-          module !== 'entry' ? target : path.join(root, 'src/main.tsx'),
+          module !== 'entry' ? target : path.join(root, 'src/main.tsx').replaceAll('\\', '/'),
         );
         expect(modules?.size).toBeGreaterThan(0);
         for (const module of modules!) await server.reloadModule(module);
@@ -285,7 +284,11 @@ for (const [firstUpdate, followingUpdate] of [
         `${label} HMR ${revision}`,
       );
       await expect(page.locator('.app-header')).toBeHidden();
-      await expect(page.locator('#emptyState')).toBeVisible();
+      await expect(
+        page
+          .frameLocator('#nativeShell > iframe')
+          .getByRole('button', { name: '打开本地 PDF', exact: true }),
+      ).toBeVisible();
       await expect(page.locator('#emptyOpen')).toBeEnabled();
       await expect.poll(async () => (await snapshot()).listeners).toEqual([1, 1, 1]);
       const replaced = await snapshot();
@@ -306,7 +309,10 @@ for (const [firstUpdate, followingUpdate] of [
       expect(
         await identity.evaluate((node) => node === document.getElementById('viewerContainer')),
       ).toBe(false);
-      await page.getByRole('button', { name: /application-hmr\.pdf/ }).click();
+      await page
+        .frameLocator('#nativeShell > iframe')
+        .getByRole('button', { name: /application-hmr\.pdf/ })
+        .click();
       await expect(page.locator('#pageNumber')).toBeEnabled();
       await expect(page.locator('#pageNumber')).toHaveValue('5');
       await expect(page.locator('#viewer .page canvas').first()).toBeVisible();
@@ -317,7 +323,11 @@ for (const [firstUpdate, followingUpdate] of [
       await page.locator('#pageNumber').press('Enter');
       await expect(page.locator('#pageNumber')).toHaveValue('7');
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+w' : 'Control+w');
-      await expect(page.locator('#emptyState')).toBeVisible();
+      await expect(
+        page
+          .frameLocator('#nativeShell > iframe')
+          .getByRole('button', { name: '打开本地 PDF', exact: true }),
+      ).toBeVisible();
       await expect.poll(() => page.workers().length).toBe(0);
       expect(errors).toEqual([]);
       expect((await snapshot()).warnings).toEqual([]);

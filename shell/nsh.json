@@ -1,0 +1,7 @@
+{
+  "name": "PanoPDF",
+  "id": "com.panopdf.reader",
+  "version": "0.1.0",
+  "entry": "App.tsx",
+  "capabilities": { "host": ["reader.*"] }
+}

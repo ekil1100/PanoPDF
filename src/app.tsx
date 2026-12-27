@@ -11,6 +11,8 @@ import {
 } from './app-controller';
 import type { AppCommand, DesktopBridge } from './contracts';
 import { createReader } from './reader';
+import { startShell, type Player } from './nsh-shell';
+import './shell.css';
 import { EmptyState } from './components/empty-state';
 import { Icon } from './components/icon';
 import { Button } from './components/ui/button';
@@ -119,6 +121,85 @@ function Application(props: {
     }
     if (ready()) reader().refreshLayout();
   }
+  let surface!: HTMLDivElement;
+  const [player, setPlayer] = createSignal<Player>();
+  const [tools, setTools] = createSignal(false);
+  const dispatch = (action: string, id: string) => {
+    if (disposed || state().closingWindow || state().password || state().startupPending) return;
+    if (action === 'open') return openPicker();
+    if (
+      action === 'recent' &&
+      state().phase === 'empty' &&
+      state().recent.some((file) => file.id === id)
+    )
+      return controller?.openRecent(id);
+    const view = state().reader;
+    if (!ready() || !view) return;
+    switch (action) {
+      case 'close':
+        closeDocument();
+        break;
+      case 'tools':
+        setTools(!tools());
+        break;
+      case 'outline':
+      case 'search':
+        showPanel(panel() === action ? null : action, true);
+        break;
+      case 'page': {
+        const page = Number(id);
+        if (Number.isInteger(page) && page > 0 && page <= view.pages) {
+          reader().goToPage(page);
+          focusReader();
+        } else notice(`请输入 1 至 ${view.pages} 之间的页码。`);
+        break;
+      }
+      case 'next':
+        reader().goToPage(Math.min(view.pages, view.page + 1));
+        break;
+      case 'prev':
+        reader().goToPage(Math.max(1, view.page - 1));
+        break;
+      case 'layout':
+        reader().setLayout(view.layout === 'vertical' ? 'horizontal' : 'vertical');
+        break;
+      case 'fit':
+        reader().fitHeight();
+        break;
+      case 'in':
+        reader().zoomBy(1.1);
+        break;
+      case 'out':
+        reader().zoomBy(1 / 1.1);
+        break;
+    }
+  };
+  createEffect(() => {
+    const view = state().reader;
+    player()?.hostEvent('reader.state', {
+      phase: state().phase,
+      page: view?.page ?? 1,
+      pages: view?.pages ?? 1,
+      percent: Math.round((view?.scale ?? 1) * 100),
+      vertical: view?.layout === 'vertical',
+      recent: [...state().recent].sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 5),
+      shortcut: isMac ? '⌘ O' : 'Ctrl O',
+      dragging: dragging(),
+      panel: panel() ?? '',
+      tools: tools(),
+    });
+  });
+  onMount(() => {
+    let failed = false;
+    const shell = startShell(surface, dispatch, () => {
+      failed = true;
+      setPlayer(undefined);
+    });
+    void shell.ready.then((instance) => {
+      if (!disposed && !failed && instance) setPlayer(instance);
+    });
+    onCleanup(shell.stop);
+  });
   function isEditable(target: EventTarget | null) {
     return (
       target instanceof HTMLElement &&
@@ -160,6 +241,8 @@ function Application(props: {
         fileInput.click();
         break;
       case 'reset-document':
+        setTools(false);
+        setToolbarHovered(false);
         showPanel(null);
         sidebar.reset();
         break;
@@ -246,13 +329,17 @@ function Application(props: {
         }
       } else if (
         event.key === 'Escape' &&
-        panel() &&
+        (panel() || tools()) &&
         !event.altKey &&
         !event.metaKey &&
         !event.ctrlKey
       ) {
         event.preventDefault();
-        showPanel(null, true);
+        if (tools()) {
+          setTools(false);
+          setToolbarHovered(false);
+          focusReader();
+        } else showPanel(null, true);
       }
     });
     const isFileDrag = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
@@ -318,7 +405,8 @@ function Application(props: {
         retry();
       });
     });
-    listen(window, 'unload', () => {
+    listen(window, 'pagehide', (event) => {
+      if (event.persisted) return;
       void props.dispose().catch((error) => console.error('Application disposal failed', error));
     });
     // Toolbar wrapping and sidebar changes resize the reading surface independently
@@ -365,6 +453,16 @@ function Application(props: {
           <Icon name="close" />
         </Button>
       </Alert>
+      <div
+        ref={(node) => {
+          surface = node;
+        }}
+        id="nativeShell"
+        data-phase={state().phase}
+        data-mounted={!!player()}
+        data-tools={tools()}
+        aria-label="PanoPDF"
+      />
       <div id="workspace" class="workspace">
         <Sidebar
           state={state()}
@@ -390,7 +488,7 @@ function Application(props: {
               event.clientX >= bounds.left &&
                 event.clientX <= bounds.right &&
                 event.clientY >= bounds.top &&
-                event.clientY <= bounds.bottom,
+                event.clientY <= (toolbarHovered() ? bounds.bottom : bounds.top + 26),
             );
           }}
           onPointerLeave={() => setToolbarHovered(false)}

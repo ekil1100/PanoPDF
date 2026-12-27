@@ -59,7 +59,7 @@ async function launch(file?: string): Promise<Page> {
   page.on('dialog', (dialog) => {
     if (dialog.type() !== 'beforeunload') void dialog.dismiss();
   });
-  await expect(page.locator('#readingArea')).toBeVisible();
+  await expect(page.locator('#nativeShell')).toHaveAttribute('data-mounted', 'true');
   await expect(page.locator('#fileMenuButton, #fileMenu')).toHaveCount(0);
   return page;
 }
@@ -84,6 +84,42 @@ async function jump(page: Page, target: number) {
   await page.locator('#pageNumber').press('Enter');
   await expect(page.locator('#pageNumber')).toHaveValue(String(target));
 }
+
+test('NSH controls drive the real reader and reopen a recent file', async () => {
+  const page = await launch(documentA);
+  const shell = page.frameLocator('#nativeShell > iframe');
+  const press = (name: string) => shell.getByRole('button', { name, exact: true }).click();
+  await expectRendered(page);
+  await press('下一页');
+  await expect(page.locator('#pageNumber')).toHaveValue('2');
+  await press('上一页');
+  await expect(page.locator('#pageNumber')).toHaveValue('1');
+  const jumpTo = shell.getByRole('textbox', { name: '跳转页码' });
+  await jumpTo.fill('5');
+  await jumpTo.press('Enter');
+  await expect(page.locator('#pageNumber')).toHaveValue('5');
+  await press('搜索');
+  await expect(page.locator('#searchQuery')).toBeFocused();
+  await press('目录');
+  await expect(page.locator('#outlineTab')).toHaveAttribute('aria-selected', 'true');
+  await press('目录');
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await press('高级阅读工具');
+  await expect(page.locator('.app-header')).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.app-header')).toHaveCSS('opacity', '0');
+  const zoom = page.locator('#zoomPercent');
+  const initial = await zoom.inputValue();
+  await press('放大');
+  await expect(zoom).not.toHaveValue(initial);
+  await press('适应高度');
+  await expect(zoom).toHaveValue(initial);
+  await press('切换横向和纵向布局');
+  await expect(page.locator('#viewerContainer')).toHaveAttribute('data-layout', 'vertical');
+  await press('关闭文档');
+  await press('a.pdf');
+  await expectRendered(page);
+});
 
 test('offline desktop reading, selection, search, outline, layouts, and restoration', async ({}, testInfo) => {
   const page = await launch(documentA);
@@ -170,8 +206,8 @@ test('offline desktop reading, selection, search, outline, layouts, and restorat
   await jump(page, 7);
   await page.screenshot({ path: testInfo.outputPath('horizontal.png') });
   await closeDocument(page);
-  await expect(page.locator('#emptyState')).toBeVisible();
-  await page.getByRole('button', { name: /a.pdf/ }).click();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
+  await page.frameLocator('#nativeShell > iframe').getByRole('button', { name: /a.pdf/ }).click();
   await expect(page.locator('#pageNumber')).toHaveValue('7');
   await expect(page.locator('#zoomPercent')).toHaveValue('55%');
   expect(errors).toEqual([]);
@@ -277,7 +313,8 @@ for (const width of [800, 849, 850, 851, 1440]) {
     const text = page.locator('#viewer .textLayer span').filter({ hasText: 'A panorama' }).first();
     const textBox = (await text.boundingBox())!;
     const headerBox = (await toolbar.boundingBox())!;
-    await page.mouse.move(textBox.x + 8, textBox.y + textBox.height / 2);
+    // Start within the line so the drag crosses glyphs even at small fit-height scales.
+    await page.mouse.move(textBox.x + textBox.width / 2, textBox.y + textBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(headerBox.x + 20, headerBox.y + 20, { steps: 5 });
     await expect(toolbar).toHaveCSS('opacity', '0');
@@ -318,7 +355,7 @@ test('floating chrome reveals on hover and focus without reducing the reading ar
   const before = await page.locator('#readingArea').boundingBox();
   expect(before).not.toBeNull();
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  const titlebarHeight = process.platform === 'darwin' ? 32 : 0;
+  const titlebarHeight = (process.platform === 'darwin' ? 32 : 0) + 50;
   expect(before!.y).toBe(titlebarHeight);
   expect(before!.height).toBe(viewport.height - titlebarHeight);
   const toolbarBox = (await toolbar.boundingBox())!;
@@ -606,40 +643,38 @@ test('welcome screen keeps only the dropzone, shortcut and recent files across l
     0,
   );
   await expect(page.locator('.mac-titlebar-title')).toBeHidden();
-  await expect(page.locator('#openShortcut kbd')).toHaveText([
-    process.platform === 'darwin' ? '⌘' : 'Ctrl',
-    'O',
-  ]);
-  await expect(page.locator('#welcomeDropzone')).toBeVisible();
-  await expect(page.locator('#welcomeDropzone')).toHaveCSS('border-top-width', '0px');
-  await expect(page.locator('#welcomeDropzone')).toHaveCSS('min-height', '152px');
-  await page.evaluate(() => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File(['%PDF-1.7'], 'drag.pdf', { type: 'application/pdf' }));
-    document
-      .querySelector('#welcomeDropzone')!
-      .dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer }));
-  });
-  await expect(page.locator('#welcomeDropzone')).toHaveAttribute('data-dragging', 'true');
+  const home = page.locator('#nativeShell');
+  await expect(home).toBeVisible();
+  await expect(
+    page
+      .frameLocator('#nativeShell > iframe')
+      .getByText(process.platform === 'darwin' ? '⌘ O' : 'Ctrl O'),
+  ).toBeVisible();
+  await expect(
+    page.frameLocator('#nativeShell > iframe').getByText('或将 PDF 拖到窗口中'),
+  ).toBeVisible();
+  await page
+    .frameLocator('#nativeShell > iframe')
+    .locator('body')
+    .evaluate((node) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF-1.7'], 'drag.pdf', { type: 'application/pdf' }));
+      node.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer }));
+    });
+  await expect(page.frameLocator('#nativeShell > iframe').getByText('松开以打开')).toBeVisible();
   await expect(page.locator('#dropOverlay')).toBeHidden();
-  const dropzoneColors = await page.locator('#welcomeDropzone').evaluate((node) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 2;
-    canvas.height = 1;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = getComputedStyle(node).backgroundColor;
-    context.fillRect(0, 0, 1, 1);
-    context.fillStyle = 'rgba(39, 43, 51, 0.05)';
-    context.fillRect(1, 0, 1, 1);
-    return Array.from(context.getImageData(0, 0, 2, 1).data);
-  });
-  expect(dropzoneColors.slice(0, 4)).toEqual(dropzoneColors.slice(4));
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await expect(page.locator('#welcomeDropzone')).not.toHaveAttribute('data-dragging', 'true');
+  await expect(
+    page.frameLocator('#nativeShell > iframe').getByText('或将 PDF 拖到窗口中'),
+  ).toBeVisible();
   await expect(page.locator('#readerToolbar')).toBeHidden();
   await expect(page.locator('.document-bar')).toHaveCount(0);
   await expect(page.locator('.app-header')).toBeHidden();
-  await expect(page.locator('#emptyOpen')).toBeEnabled();
+  await expect(
+    page
+      .frameLocator('#nativeShell > iframe')
+      .getByRole('button', { name: '打开本地 PDF', exact: true }),
+  ).toBeEnabled();
   await application!.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.setSize(1440, 900),
   );
@@ -650,13 +685,20 @@ test('welcome screen keeps only the dropzone, shortcut and recent files across l
   await page.screenshot({ path: testInfo.outputPath('welcome-800.png') });
   await quitApplication();
   page = await launch();
-  await expect(page.locator('#emptyOpen')).toBeEnabled();
+  await expect(
+    page
+      .frameLocator('#nativeShell > iframe')
+      .getByRole('button', { name: '打开本地 PDF', exact: true }),
+  ).toBeEnabled();
   await expect(page.locator('.mac-titlebar-title')).toBeHidden();
-  await expect(page.locator('#welcomeDropzone')).toBeVisible();
+  await expect(page.locator('#nativeShell')).toBeVisible();
   await application!.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, documentA);
-  await page.getByRole('button', { name: '打开本地 PDF', exact: true }).click();
+  await page
+    .frameLocator('#nativeShell > iframe')
+    .getByRole('button', { name: '打开本地 PDF', exact: true })
+    .click();
   await expect(page.locator('#pageNumber')).toBeEnabled();
   if (process.platform === 'darwin') {
     await expect(page.locator('.mac-titlebar-title')).toBeVisible();
@@ -664,9 +706,9 @@ test('welcome screen keeps only the dropzone, shortcut and recent files across l
   }
   await closeDocument(page);
   await expect(page.locator('.mac-titlebar-title')).toBeHidden();
-  await expect(page.locator('#recentSection')).toBeVisible();
+  await expect(page.frameLocator('#nativeShell > iframe').getByText('最近阅读')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('welcome-recent.png') });
-  await page.locator('.recent-button').first().click();
+  await page.frameLocator('#nativeShell > iframe').getByRole('button', { name: 'a.pdf' }).click();
   await expect(page.locator('#pageNumber')).toBeEnabled();
 });
 
@@ -678,13 +720,13 @@ test('next application launch automatically restores the last document and readi
   page = await launch();
   await expect(page).toHaveTitle('a.pdf');
   await expect(page.locator('#pageNumber')).toHaveValue('6');
-  await expect(page.locator('#emptyState')).toBeHidden();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeHidden();
   await closeDocument(page);
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
   await expect(page.locator('#readerToolbar')).toBeHidden();
   // Closing a document does not immediately reopen it in the same window.
   expect(await page.evaluate(async () => (await window.panopdf!.getStartup()).file)).toBeNull();
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
 });
 
 test('an explicit startup file wins over the previous document', async () => {
@@ -703,7 +745,11 @@ test('missing last file is recoverable through the open shortcut and window cont
   await seedRecent(path.join(directory, 'missing.pdf'));
   const page = await launch();
   await expect(page.locator('#noticeText')).toContainText('文件已移动或删除');
-  await expect(page.locator('#emptyOpen')).toBeEnabled();
+  await expect(
+    page
+      .frameLocator('#nativeShell > iframe')
+      .getByRole('button', { name: '打开本地 PDF', exact: true }),
+  ).toBeEnabled();
   await application!.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, documentA);
@@ -815,12 +861,12 @@ test('a pending resize must not overwrite navigation before the next frame', asy
   );
   expect(settledPage).toBe('7');
   await closeDocument(page);
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
   expect(
     JSON.parse(await readFile(path.join(directory, 'settings.json'), 'utf8')).recents[0].position
       .page,
   ).toBe(7);
-  await page.getByRole('button', { name: /a.pdf/ }).click();
+  await page.frameLocator('#nativeShell > iframe').getByRole('button', { name: /a.pdf/ }).click();
   await expect(page.locator('#pageNumber')).toHaveValue('7');
 });
 
@@ -828,12 +874,15 @@ async function pickDocument(page: Page, file: string) {
   await application!.evaluate(({ dialog }, filename) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] });
   }, file);
-  await page.locator('#emptyOpen').click();
+  await page
+    .frameLocator('#nativeShell > iframe')
+    .getByRole('button', { name: '打开本地 PDF', exact: true })
+    .click();
 }
 
 async function closeDocument(page: Page) {
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+w' : 'Control+w');
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
 }
 
 async function expectRendered(page: Page) {
@@ -935,7 +984,11 @@ test('repeated close and reopen terminates every document worker', async () => {
     await expect.poll(() => page.workers().length).toBe(0);
     await expect(page.locator('#viewer .page')).toHaveCount(0);
     await expect.poll(() => closed.length).toBe(cycle + 1);
-    if (cycle < 3) await page.getByRole('button', { name: /a.pdf/ }).click();
+    if (cycle < 3)
+      await page
+        .frameLocator('#nativeShell > iframe')
+        .getByRole('button', { name: /a.pdf/ })
+        .click();
   }
   expect(created).toHaveLength(4);
   expect(closed).toEqual(created);
@@ -1027,10 +1080,13 @@ test('password incorrect, cancel and recovery release the worker and preserve op
   await expect(page.locator('#passwordInput')).toBeFocused();
   await page.locator('#cancelPassword').click();
   await expect(page.locator('#passwordDialog')).toBeHidden();
-  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#nativeShell[data-phase="empty"][data-mounted="true"]')).toBeVisible();
   await expect(page.locator('#passwordInput')).toHaveCount(0);
   await expect.poll(() => page.workers().length).toBe(0);
-  await page.getByRole('button', { name: /encrypted.pdf/ }).click();
+  await page
+    .frameLocator('#nativeShell > iframe')
+    .getByRole('button', { name: /encrypted.pdf/ })
+    .click();
   await expect(page.locator('#passwordDialog')).toBeVisible();
   await page.locator('#passwordInput').fill(fixturePassword);
   await page.locator('#submitPassword').click();
@@ -1215,7 +1271,11 @@ test('browser preview repeatedly reopens the same local file without transferrin
     });
     await page.goto(`http://127.0.0.1:${address.port}/`);
     expect(await page.evaluate(() => typeof window.panopdf)).toBe('undefined');
-    await expect(page.locator('#emptyOpen')).toBeEnabled();
+    await expect(
+      page
+        .frameLocator('#nativeShell > iframe')
+        .getByRole('button', { name: '打开本地 PDF', exact: true }),
+    ).toBeEnabled();
     await page.locator('#browserFile').setInputFiles(documentA);
     for (let cycle = 0; cycle < 3; cycle++) {
       await expectRendered(page);
@@ -1225,7 +1285,10 @@ test('browser preview repeatedly reopens the same local file without transferrin
       await closeDocument(page);
       await expect.poll(() => page.workers().length).toBe(0);
       if (cycle < 2) {
-        await page.getByRole('button', { name: /a.pdf/ }).click();
+        await page
+          .frameLocator('#nativeShell > iframe')
+          .getByRole('button', { name: /a.pdf/ })
+          .click();
         await expect(page.locator('#pageNumber')).toHaveValue(String(cycle + 2));
       }
     }

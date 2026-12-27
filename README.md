@@ -2,7 +2,7 @@
 
 **全景 PDF 阅读器 · 把 PDF 铺开读。**
 
-Electron + Solid + TypeScript + PDF.js 桌面应用，使用 Vite+ 构建、Effect 管理应用控制流程，界面采用 shadcn-solid、Kobalte 与 Tailwind CSS。页面横向连续展开，同屏页数随窗口、页面尺寸和缩放变化；也可切换纵向布局。需求见 [首版需求](docs/requirements.md)。
+首页和主阅读栏使用 [Native Shell 0.11.1](https://nsh.dev/) 的 TSX 与 Web 后端。Electron 管理桌面文件与窗口，Solid 承载辅助面板，Effect 协调应用状态，PDF.js 负责渲染。详见 [NSH 项目结构、交互设计与迁移](docs/nsh.md)。页面横向连续展开，同屏页数随窗口、页面尺寸和缩放变化；也可切换纵向布局。需求见 [首版需求](docs/requirements.md)。
 
 ## 开发与运行
 
@@ -10,6 +10,7 @@ Electron + Solid + TypeScript + PDF.js 桌面应用，使用 Vite+ 构建、Effe
 
 ```bash
 bun install --frozen-lockfile
+bun run setup:nsh    # 安装项目内的 NSH CLI 和 Web 运行时，首次构建前执行
 bun run dev          # Start Vite+ and Electron; Ctrl+C stops both
 bun run check        # Run lint and type checks through Vite+
 bun run build        # Type-check source and tests, bundle UI, copy offline assets
@@ -81,8 +82,8 @@ macOS 签名与公证配置仍需首次标签发布验证；下载后的安装�
 - 无文档时显示精简欢迎页：Logo、无边框拖入区、带快捷键提示的打开按钮及最近文件。后续启动默认打开上次的 PDF 并恢复阅读位置。通过系统或命令行明确指定的文件优先。
 - 如果上次文件已移动或删除，会提示重新选择，不会偷偷打开其他旧文件。
 - macOS 标题栏采用 shadcn-solid 按钮绘制红黄绿控件，阅读时显示当前文件名，欢迎页隐藏标题文字，与阅读区背景同色；红色关闭、黄色最小化、绿色进入全屏，Option + 绿色切换最大化。全屏时通过系统“视图”菜单退出全屏。其他桌面平台保留系统标题栏。
-- 阅读工具栏悬浮在右上角，阅读进度悬浮在右下角，默认隐藏，悬停或键盘聚焦时显示。工具栏不包含“文件”按钮；打开和关闭文档使用系统菜单或快捷键。
-- 通过“文件 → 打开 PDF”、`⌘O` / `Ctrl+O`，或把一个本地 PDF 拖入窗口打开文档。欢迎页打开按钮内显示由 TanStack Hotkeys 格式化的快捷键，拖入时区域背景轻微高亮。
+- NSH 顶栏提供打开、目录、搜索、翻页、直接输入页码、缩放、切换布局和关闭文档。点击百分比适应高度。点击“工具”固定右上角精细设置面板，按 Esc 收起。右下角悬浮显示阅读进度。
+- 通过“文件 → 打开 PDF”、`⌘O` / `Ctrl+O`，或把一个本地 PDF 拖入窗口打开文档。欢迎页显示系统快捷键，拖入时区域变色并显示松开提示。
 - “文件 → 关闭文档”或 `⌘W` / `Ctrl+W` 返回空白界面，不关闭窗口，也不立即重开文档。
 - 拖入文件后，**核对系统确认框中的完整路径再允许读取**。确认默认选中取消。
 - `⌘F` / `Ctrl+F` 查找；`⌘+` / `Ctrl++` 放大，`⌘-` / `Ctrl+-` 缩小，`⌘0` / `Ctrl+0` 恢复实际大小。
@@ -114,7 +115,9 @@ macOS 签名与公证配置仍需首次标签发布验证；下载后的安装�
 
 发布目标是 **macOS、Windows、Linux**；这不表示三个平台的安装包都已验证。
 
-本次迁移已在 **macOS / Apple Silicon** 验证：
+NSH Web 版本在 Windows 完成源码构建与 Electron、Chrome 回归。详见 [NSH 验证记录](docs/nsh.md#验证记录)。
+
+### 历史记录 · NSH 接入前的 macOS / Apple Silicon 验证
 
 - 迁移前基线：**46 项单元测试、8 项 Electron E2E**、类型检查和构建通过。
 - Round1 修复后：**112 项单元测试、26 项 Playwright E2E 全部通过**，检查和构建通过。覆盖 FIFO 微任务竞争、退出最终保存顺序、注入 Clock/Logger、终结器失败后的清理及 LF/CRLF 开发编排。

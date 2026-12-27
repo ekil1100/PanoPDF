@@ -1,0 +1,61 @@
+#nativeShell {
+  position: relative;
+  flex: 0 0 50px;
+  min-height: 0;
+  overflow: hidden;
+  background: #0f172a;
+  -webkit-app-region: no-drag;
+}
+#nativeShell[data-phase='empty'] {
+  flex: 1;
+  background: #f1f5f9;
+}
+#nativeShell[data-phase='closing'],
+#nativeShell[data-phase='opening'],
+#nativeShell[data-mounted='false'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+#nativeShell[data-mounted='false'][data-phase='empty'],
+#nativeShell:not(
+  [data-phase='empty'],
+  [data-phase='ready'],
+  [data-phase='opening'],
+  [data-phase='closing']
+) {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#nativeShell[data-mounted='true'][data-phase='empty'] + #workspace {
+  display: none;
+}
+#nativeShell[data-mounted='true'][data-tools='true'] + #workspace .app-header {
+  opacity: 1;
+  pointer-events: auto;
+}
+#nativeShell[data-mounted='true'] + #workspace .app-header {
+  top: 8px;
+  right: 8px;
+  border-radius: 12px;
+  border-color: #d1dce3;
+  box-shadow: 0 6px 22px #0f172a14;
+}
+#nativeShell[data-mounted='true'] + #workspace #viewerContainer {
+  background: #dfe6eb;
+}
+#nativeShell[data-mounted='true'] + #workspace .sidebar-header {
+  color: #0f766e;
+  background: #f8fafc;
+}
+#nativeShell[data-mounted='true'] + #workspace #sidebar {
+  border-right: 1px solid #d1dce3;
+  background: #f8fafc;
+}
+#app:has(#nativeShell[data-mounted='true']) {
+  --focus: #0f766e;
+  --accent: #0f766e;
+  --selection: #99f6e4;
+  --radius-control: 8px;
+}

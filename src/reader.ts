@@ -233,7 +233,10 @@ export function createReader(
     const [x, y] = view.viewport.convertToViewportPoint(anchor.left, anchor.top);
     const box = container.getBoundingClientRect();
     const rect = view.div.getBoundingClientRect();
-    container.scrollLeft += rect.left - box.left + x! - anchor.x;
+    // Fractional display scaling can clip a fraction of the first column. PDF.js
+    // then ranks the next complete page ahead of the page we just navigated to.
+    const edge = settings.layout === 'horizontal' && Math.abs(x!) < 1 && Math.abs(anchor.x) < 1;
+    container.scrollLeft += rect.left - box.left + x! - (edge ? VIEW_PADDING : anchor.x);
     container.scrollTop += rect.top - box.top + y! - anchor.y;
     centerShortPage(s, anchor.page);
     s.pdf.update();
@@ -791,7 +794,12 @@ export function createReader(
     goToPage(page) {
       const s = ready();
       if (!s || !Number.isFinite(page)) return;
-      s.pdf.currentPageNumber = Math.min(s.pdf.pagesCount, positiveInteger(page));
+      const target = Math.min(s.pdf.pagesCount, positiveInteger(page));
+      s.pdf.currentPageNumber = target;
+      const view = pageView(s, target);
+      if (view && settings.layout === 'horizontal') {
+        container.scrollLeft = view.div.offsetLeft - VIEW_PADDING;
+      }
       if (settings.zoomMode !== 'custom') refresh();
       else {
         centerShortPage(s);

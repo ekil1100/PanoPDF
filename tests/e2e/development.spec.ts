@@ -13,7 +13,7 @@ test('development uses local assets and Solid HMR preserves the live reader', as
   const file = path.join(await realpath(directory), 'development.pdf');
   await writeFile(file, await readerFixture());
   let updated = false;
-  const toolbar = path.join(root, 'src/components/reader-toolbar.tsx');
+  const toolbar = path.join(root, 'src/components/reader-toolbar.tsx').replaceAll('\\', '/');
   const server = await createServer({
     root,
     server: { host: '127.0.0.1', port: 0 },
@@ -22,7 +22,7 @@ test('development uses local assets and Solid HMR preserves the live reader', as
         name: 'test-solid-hot-update',
         enforce: 'pre',
         transform(code, id) {
-          if (id.split('?')[0] === path.join(root, 'src/main.tsx')) {
+          if (id.split('?')[0] === path.join(root, 'src/main.tsx').replaceAll('\\', '/')) {
             return `window.__developmentWarnings = []; const originalWarn = console.warn; console.warn = (...args) => { window.__developmentWarnings.push(args.map(String).join(' ') + '\\n' + new Error().stack); originalWarn(...args); };\n${code}`;
           }
           // Change only the served module. The test never rewrites repository source.
@@ -107,7 +107,11 @@ test('development uses local assets and Solid HMR preserves the live reader', as
     ).toBe(true);
     expect(page.workers().length).toBe(1);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+w' : 'Control+w');
-    await expect(page.locator('#emptyState')).toBeVisible();
+    await expect(
+      page
+        .frameLocator('#nativeShell > iframe')
+        .getByRole('button', { name: '打开本地 PDF', exact: true }),
+    ).toBeVisible();
     await expect.poll(() => page.workers().length).toBe(0);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => Reflect.get(window, '__developmentWarnings'))).toEqual([]);

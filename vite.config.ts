@@ -132,6 +132,7 @@ export default defineConfig({
   },
   root: projectRoot,
   base: './',
+  publicDir: 'build/web',
   plugins: [tailwindcss(), solid(), pdfResources()],
   server: { host: '127.0.0.1', fs: { strict: true } },
   preview: { host: '127.0.0.1', headers: { 'Content-Security-Policy': contentSecurityPolicy() } },
